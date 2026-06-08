@@ -14,9 +14,9 @@ TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '')
 if not TELEGRAM_BOT_TOKEN:
     raise ValueError("TELEGRAM_BOT_TOKEN environment variable is not set")
 
-L = instaloader.Instaloader()
+grabber = instaloader.Instaloader()
 
-TELEGRAM_MEDIA_GROUP_LIMIT = 10
+MAX_LOOT_PER_DROP = 10
 
 
 def build_media_item(url):
@@ -25,10 +25,10 @@ def build_media_item(url):
     return InputMediaPhoto(media=url)
 
 
-def send_media_to_telegram(bot, chat_id, media_urls):
-    for i in range(0, len(media_urls), TELEGRAM_MEDIA_GROUP_LIMIT):
-        chunk = media_urls[i:i + TELEGRAM_MEDIA_GROUP_LIMIT]
-        bot.send_media_group(chat_id=chat_id, media=[build_media_item(u) for u in chunk])
+def send_media_to_telegram(bot, chat_id, loot):
+    for i in range(0, len(loot), MAX_LOOT_PER_DROP):
+        loot_drop = loot[i:i + MAX_LOOT_PER_DROP]
+        bot.send_media_group(chat_id=chat_id, media=[build_media_item(url) for url in loot_drop])
 
 
 def extract_shortcode(url):
@@ -36,33 +36,33 @@ def extract_shortcode(url):
     return url.split('?')[0].rstrip('/').split('/')[-1]
 
 
-def get_media_urls(post):
-    if post.typename == 'GraphSidecar':
-        urls = []
-        for node in post.get_sidecar_nodes():
-            urls.append(node.video_url if node.is_video else node.display_url)
-        return urls
-    if post.is_video:
-        return [post.video_url]
-    return [post.url]
+def get_media_urls(gram):
+    if gram.typename == 'GraphSidecar':
+        slides = []
+        for slide in gram.get_sidecar_nodes():
+            slides.append(slide.video_url if slide.is_video else slide.display_url)
+        return slides
+    if gram.is_video:
+        return [gram.video_url]
+    return [gram.url]
 
 
-def handle_instagram_url(update, context, url):
+def handle_instagram_url(update, context, gram_link):
     message = update.message
     chat_id = message.chat_id
-    status_msg = message.reply_text("Veuillez patienter, téléchargement en cours...")
+    beacon = message.reply_text("Veuillez patienter, téléchargement en cours...")
 
     try:
-        shortcode = extract_shortcode(url)
-        post = instaloader.Post.from_shortcode(L.context, shortcode)
-        media_urls = get_media_urls(post)
-        send_media_to_telegram(context.bot, chat_id, media_urls)
+        slug = extract_shortcode(gram_link)
+        gram = instaloader.Post.from_shortcode(grabber.context, slug)
+        loot = get_media_urls(gram)
+        send_media_to_telegram(context.bot, chat_id, loot)
     except Exception as e:
         logger.error("Erreur de traitement du post Instagram: %s", e)
         message.reply_text(f"Erreur de traitement du post Instagram : {e}")
     finally:
         try:
-            context.bot.delete_message(chat_id=chat_id, message_id=status_msg.message_id)
+            context.bot.delete_message(chat_id=chat_id, message_id=beacon.message_id)
         except Exception:
             pass
 
@@ -72,9 +72,9 @@ def handle_messages(update, context: CallbackContext) -> None:
     if not message or not message.text:
         return
 
-    for token in message.text.split():
-        if 'instagram.com/p/' in token or 'instagram.com/reel/' in token:
-            handle_instagram_url(update, context, token)
+    for gram_link in message.text.split():
+        if 'instagram.com/p/' in gram_link or 'instagram.com/reel/' in gram_link:
+            handle_instagram_url(update, context, gram_link)
             return
 
     message.reply_text("Veuillez envoyer l'URL d'une publication Instagram valide.")
